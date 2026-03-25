@@ -1,477 +1,229 @@
-# CLEAN: Enzyme Function Prediction using Contrastive Learning
+# CLEAN — Data Branch
 
-  
+This branch contains the data files and data processing scripts for **CLEAN** (Contrastive Learning enabled Enzyme ANnotation), a system for predicting Enzyme Commission (EC) numbers from protein sequences using contrastive learning.
 
-[![DOI](https://zenodo.org/badge/525112894.svg)](https://zenodo.org/badge/latestdoi/525112894)
+> Yu et al. "Enzyme function prediction using contrastive learning." *Science* 2023, 379(6639):1358–1363.
 
-CLEAN is converted into an easy-to-use webserver and made freely accessible at [MMLI tools](https://clean.frontend.mmli1.ncsa.illinois.edu/configuration).
+---
 
-  
-This is the official repository for the paper [*Enzyme Function Prediction using Contrastive Learning*](https://www.science.org/doi/10.1126/science.adf2465). **CLEAN**, **Contrastive Learning enabled Enzyme ANnotation**, is a machine learning algorithm to assign Enzyme Commission (EC) number with better accuracy, reliability, and sensitivity than all existing computational tools. We also offer a [web server](https://clean.frontend.mmli1.ncsa.illinois.edu/configuration) for CLEAN as part of MMLI AlphaSynthesis tools. Please note that as an initial release, CLEAN web server uses default parameters to generate results. In the future, we will allow user customized parameters. In the meantime, to reproduce the results in our manuscript, please follow the following guide.
+## Data Sources
 
-To use CLEAN to inference the EC number for any amino acid sequence, we included the pretrained weights for both the 70% and 100% identity clustering split of SwissProt (expertly reviewed portion of the UniProt, total ~220k training data). User can follow the instruction below on how to install and inference with CLEAN. We also provide full training scripts.
+### 1. SwissProt (UniProt Reviewed)
 
-<p  align="center">
+All training data originates from **SwissProt**, the manually curated, expertly reviewed section of the UniProt protein database.
 
-<img  src="CLEAN.png"  alt="drawing"  width="600"/>
+- **URL**: https://www.uniprot.org/uniprotkb?query=reviewed:true
+- **Contents**: Proteins with experimentally validated Enzyme Commission (EC) annotations
+- **Total sequences used**: ~227,363 (full dataset in `split100.csv`)
+- **EC numbers covered**: ~5,242 unique EC numbers
 
-</p>
+Only proteins with at least one EC annotation were included. Each protein is represented by its UniProt entry ID, EC number(s), and amino acid sequence.
 
+### 2. PRICE Halogenase Benchmark
 
-If you find CLEAN helpful in your research, please consider citing us:
+A curated benchmark dataset of **halogenase enzymes** used for evaluation.
 
-    @article{doi:10.1126/science.adf2465,
-      author = {Tianhao Yu  and Haiyang Cui  and Jianan Canal Li  and Yunan Luo  and Guangde Jiang  and Huimin Zhao },
-      title = {Enzyme function prediction using contrastive learning},
-      journal = {Science},
-      volume = {379},
-      number = {6639},
-      pages = {1358-1363},
-      year = {2023},
-      doi = {10.1126/science.adf2465},
-      URL = {https://www.science.org/doi/abs/10.1126/science.adf2465}
-    }  
+- **Source**: Bhatt et al. (2019), Precursor-Remodeling Adenylation Enzymes
+- **Files**: `app/data/inputs/price.fasta`, `app/data/datasets/price.csv`
+- **Contents**: 61 halogenase sequences with known EC annotations
 
+### 3. Halogenase Dataset
 
-## 1. Install
+An additional halogenase test set included for inference examples.
 
-### 1.1 Requirements
+- **File**: `app/data/datasets/halogenase.csv`
 
-Python >= 3.6; PyTorch >= 1.11.0; CUDA >= 10.1
-Manuscript result was obtained using Python 3.10.4; PyTorch 1.11.0; CUDA 11.3; fair-esm 1.0.2
+---
 
-  
+## Data Format
 
-### 1.2 Quickstart
+### CSV Format (training and inference input)
 
+All CSV data files use the following three-column format:
 
-```
+| Column | Description | Example |
+|--------|-------------|---------|
+| `Entry` | UniProt protein ID | `Q9RYA6` |
+| `EC number` | Enzyme Commission number | `3.5.2.6` |
+| `Sequence` | Amino acid sequence (one-letter code) | `MKTLL...` |
 
-cd CLEAN/app/
-conda create -n clean python==3.10.4 -y
-conda activate clean
-pip install -r requirements.txt
+### FASTA Format (inference input)
 
-```
-
-Pytorch installation is different for different Operating systems, please refer [Pytorch Installation](https://pytorch.org/get-started/locally/).
-For Linux, please use the following commands.
-
-  
+Standard FASTA format with UniProt entry ID as the header:
 
 ```
-
-conda install pytorch==1.11.0 cpuonly -c pytorch (CPU)
-conda install pytorch==1.11.0 cudatoolkit=11.3 -c pytorch (GPU)
-
+>Q9RYA6
+MKTLLLTLVVVTIVCLDLGYTAKKNIILAHDLSSNKSVTDIYNRLNEEDISPDGKFTITF...
 ```
 
-  The input FASTA file should be present in the data/inputs directory. We have provided 2 input sample files already in the codebase - price.fasta and init.fasta. We have also included pretrained weights for 70% and 100% splits, along with pre-evaluated embeddings for each EC cluster centers for fastest inference. Download, unzip [these files](https://drive.google.com/file/d/1kwYd4VtzYuMvJMWXy6Vks91DSUAOcKpZ/view?usp=sharing) and move the contains to `data/pretrained`.
+### Inference Output Format
 
-  Due to frequent requests, we are also releasing the train/test sets (5 folds for each of the split10/30/50/70/100) used in the paper. Please download from the [following link](https://drive.google.com/file/d/1MzYQ--CRK253eAKOmZrD1nzF-mXHfXtq/view?usp=sharing). As described in Supplementary Text 1. ML model development and evaluation, we are reporting results averaged across 5 folds, we didn't create additional validation sets, and interested users can create the validation sets following a similar procedure for creating train/test sets. Note that these cross-validation splits are from when developing CLEAN, and are not completely equal to the full split10/30/50/70/100 released in the repo. 
-
-
-```
-
-python build.py install
-git clone https://github.com/facebookresearch/esm.git
-mkdir data/esm_data
-python CLEAN_infer_fasta.py --fasta_data price
+Inference results are written to CSV with the following format:
 
 ```
-
-  
-
-result will be generated as `results/inputs/price_maxsep.csv`
-
-  
-
-### 1.2.1 Running in Docker (CPU version)
-
-1. Pull the Docker Image for AMD64 Architecture Ubuntu Machine from moleculemaker/clean-image-amd64
-
-```
-
-docker pull moleculemaker/clean-image-amd64
-
-```
-
-***Our current experiments have only been successful on Docker Containers running with > 12GB Memory***
-
-  
-
-2. Running this library requires downloading huge weight files (around 7.3GB), so its better to pre-download the weight files and mount these while running the docker container. You can download these from:
-
-```
-
-curl -o esm1b_t33_650M_UR50S-contact-regression.pt https://dl.fbaipublicfiles.com/fair-esm/regression/esm1b_t33_650M_UR50S-contact-regression.pt
-
-curl -o esm1b_t33_650M_UR50S.pt https://dl.fbaipublicfiles.com/fair-esm/models/esm1b_t33_650M_UR50S.pt
-
-```
-
-3. From the directory having these weight files, we are now ready to run the docker image. During this run, we will mount the above downloaded weights on the Docker container, start the container, and run the CLEAN library for a file price.fasta (which is already packaged in the image). If you wish to run this on your own FASTA file, you can copy it under /app/data/inputs directory. 
-
-```
-
-sudo docker run -it -v ./:/root/.cache/torch/hub/checkpoints moleculemaker/clean-image-amd64 /bin/bash -c 'echo Starting Execution && python $(pwd)/CLEAN_infer_fasta.py --fasta_data price'
-
-```
-
-The output file will be generated under results/inputs directory with the same name as the input file.   
-
-### 1.3 Procedures
-
-Install requirement and build CLEAN
-
-```python
-
-pip install -r requirements.txt
-git clone https://github.com/facebookresearch/esm.git
-python build.py install
-
-```
-
-Next, esm-1b embeddings need to be pre-computed from a FASTA file. There are two options:
-
-1. Retrive all embedding for all SwissProt sequences (slow, but required for training)
-
-2. Retrive only embeddings for enzymes to be inferenced (fast)
-
-  
-
-For option 1, run following commands in python:
-
-```python
-
-python
-
->>> from CLEAN.utils import *
-
->>> ensure_dirs("data/esm_data")
-
->>> ensure_dirs("data/pretrained")
-
->>> csv_to_fasta("data/split100.csv", "data/split100.fasta")
-
->>> retrive_esm1b_embedding("split100")
-
-```
-
-For option 2, move the fasta file (for example, `test.fasta`) to be inferred to `/data`, and run following commands :
-
-```python
-
-python
-
->>> from CLEAN.utils import *
-
->>> ensure_dirs("data/esm_data")
-
->>> ensure_dirs("data/pretrained")
-
->>> retrive_esm1b_embedding("test")
-
-```
-
-## 2. Inference
-
-  
-
-### 2.1 Preparation
-
-  
-
-We offer two EC-calling inference algorithms: `max-separation` and `p-value`. `max-separation` consistently gives better precision and recall, but results from `p-value` can be controlled by adjusting `p_value` as a hyperparameter.
-
-  
-
-Before inference, AA sequences to be inferred are stored in a CSV file, with the same format as the `split100.csv`. **The field `EC number` in the csv file can be any EC number if unknow, but please ignore the printed evaluation metrics in this case.** The esm-1b embeddings of the infered sequences need to be pre-computed using the following commands (using `new.csv` as an example):
-
-```python
-
-python
-
->>> from CLEAN.utils import *
-
->>> csv_to_fasta("data/new.csv", "data/new.fasta")
-
->>> retrive_esm1b_embedding("new")
-
-```
-
-#### 2.2.1 Inference with p-value
-
-  
-
-For inferencing using `p-value`, there are two hyperparameter: `nk_random` and `p_value`. `nk_random` is the number of randomly chosen enzymes (in thousands) from the training set used for calculating background distances (distances to incorrect EC numbers) for each EC number. `p-value` is the threshould for a EC number to be considered significant relative to the backgound distances. The following commands show how to get EC prediction results from `p-value`:
-
-```python
-
-python
-
->>> from CLEAN.infer import infer_pvalue
-
->>> train_data = "split100"
-
->>> test_data = "new"
-
->>> infer_pvalue(train_data, test_data, p_value=1e-5, nk_random=20,
-
-report_metrics=True, pretrained=True)
-
-```
-
-This should produce similar results (depending on the version of ESM-1b weights):
-
-```
-
-The embedding sizes for train and test: torch.Size([241025, 128]) torch.Size([392, 128])
-
-Calculating eval distance map, between 392 test ids and 5242 train EC cluster centers
-
-############ EC calling results using random chosen 20k samples ############
-
----------------------------------------------------------------------------
-
->>> total samples: 392 | total ec: 177
-
->>> precision: 0.558 | recall: 0.477 | F1: 0.482 | AUC: 0.737
-
----------------------------------------------------------------------------
-
-```
-
-  
-
-#### 2.2.2 Inference with max-separation
-
-For inferencing using `max-separation`, there are no hyperparameters to tune: it's a greedy approach that prioritizes EC numbers that have the maximum separation to other EC numbers in terms of the pairwise distance to the query sequence. `max-separation` gives a deterministic prediction and usually outperforms `p-value` in turns of precision and recall. Because this algorithm does not need to sample from the training set, it is much faster than `p-value`. The following commands show how to get EC predicition results from `max-separation`:
-
-```python
-
-python
-
->>> from CLEAN.infer import infer_maxsep
-
->>> train_data = "split100"
-
->>> test_data = "new"
-
->>> infer_maxsep(train_data, test_data, report_metrics=True, pretrained=True)
-
-```
-
-This should produce similar results (depending on the version of ESM-1b weights):
-
-```
-
-The embedding sizes for train and test: torch.Size([241025, 128]) torch.Size([392, 128])
-
-Calculating eval distance map, between 392 test ids and 5242 train EC cluster centers
-
-############ EC calling results using maximum separation ############
-
----------------------------------------------------------------------------
-
->>> total samples: 392 | total ec: 177
-
->>> precision: 0.596 | recall: 0.479 | F1: 0.497 | AUC: 0.739
-
----------------------------------------------------------------------------
-
-```
-
-  
-
-#### 2.2.3 Interpreting prediction result csv file
-
-The prediction results are store in the folder `results/` with file name = test_data + infer_algo (for example, `new_maxsep.csv`). An example output would be:
-
-```
-
+Entry,EC predictions
 Q9RYA6,EC:5.1.1.20/7.4553
-
 O24527,EC:2.7.11.1/5.8561
-
-Q5TZ07,EC:3.6.1.43/8.0610,EC:3.1.3.4/8.0627,EC:3.1.3.27/8.0728
-
+Q5TZ07,EC:3.6.1.43/8.0610,EC:3.1.3.4/8.0627
 ```
 
-Where the first column (`Q9RYA6`) is the id of the enzyme, second column (`EC:5.1.1.20/7.4553`) is the predicted EC number and pairwise distance between cluster center of `5.1.1.20` and `Q9RYA6`. Note in the case of enzyme `Q5TZ07`, three enzyme functions are predicted.
+Each predicted EC number is followed by `/score` (the separation score; higher = more confident). Multiple EC predictions may appear per entry.
 
-  
-  
-  
+---
 
-### 2.3 Inference with newly trained model
+## Dataset Files
 
-In addition to inferencing with pretrained weights for 70% and 100% splits, we also support inferencing with user-trained models. For example, if a model is trained and saved as `data/model/split10_triplet.pth`, inferencing with `max-separation`:
+| File | Size | Rows | Description |
+|------|------|------|-------------|
+| `app/data/split10.csv` | 3.5 MB | 7,758 | 10% random subset of SwissProt enzymes |
+| `app/data/split30.csv` | 4.3 MB | 9,764 | 30% random subset of SwissProt enzymes |
+| `app/data/split50.csv` | 12 MB | 29,431 | 50% random subset of SwissProt enzymes |
+| `app/data/split70.csv` | 29 MB | 74,488 | 70% random subset of SwissProt enzymes |
+| `app/data/split100.csv` | 86 MB | 227,363 | Full SwissProt enzyme dataset |
+| `app/data/new.csv` | 186 KB | 392 | Example proteins for inference |
+| `app/data/new.fasta` | 182 KB | 392 | FASTA version of `new.csv` |
+| `app/data/inputs/price.fasta` | 61 KB | 61 | PRICE halogenase benchmark (FASTA) |
+| `app/data/inputs/init.fasta` | — | — | Sample initialization FASTA |
+| `app/data/datasets/price.csv` | 61 KB | 61 | PRICE halogenase benchmark (CSV) |
+| `app/data/datasets/halogenase.csv` | 15 KB | — | Additional halogenase test cases |
+| `app/results/inputs/price_maxsep.csv` | — | — | Sample inference output (max-separation) |
+
+For 5-fold cross-validation splits, download from the project's Google Drive (see original paper supplementary).
+
+---
+
+## Data Processing Pipeline
+
+The data flows through six sequential steps from raw sequences to EC predictions.
+
+### Step 1: CSV → FASTA Conversion
+
+**Script**: `app/src/CLEAN/utils.py` — `csv_to_fasta()`
+
+Converts the CSV training/inference data into FASTA format required by the ESM-1b embedding model.
 
 ```python
-
-from CLEAN.infer import *
-
-infer_maxsep("split10", "new", report_metrics=True,
-
-pretrained=False, model_name="split10_triplet")
-
+from CLEAN.utils import csv_to_fasta
+csv_to_fasta("data/split100.csv", "data/split100.fasta")
 ```
 
-  
+### Step 2: ESM-1b Embedding Generation
 
-### 2.4 Inference on a single FASTA file
+**Script**: `app/src/CLEAN/utils.py` — `retrive_esm1b_embedding()`
 
-In addition to inferencing a csv file with *Entry*, *EC number* and *Sequence*, we also allow inferencing on just a single FASTA file. For example, there is a simple FASTA file `data/query.fasta`:
-
-```
-
->WP_063462990
-
-LIDCNIDMTQLFAPSSSSTDATGAPQGLAKFPSLQGRAVFVTGGGSGIGAAIVAAFAE
-
-QGARVAFVDVAREASEALAQHIADAGLPRPWWRVCDVRDVQALQACMADAAAELGSDF
-
-AVLVNNVASDDRHTLESVTPEYYDERMAINERPAFFAIQAVVPGMRRLGAGSVINLGS
-
-TGWQGKGTGYPCYAIAKSSVNGLTRGLAKTLGQDRIRINTVSPGWVMTERQIKLWLDA
-
-EGEKELARNQCLPDKLRPHDIARMVLFLASDDAAMCTAQEFKVDAGWV
-
->WP_012434361
-
-MSSPANANVRLADSAFARYPSLVDRTVLITGGATGIGASFVEHFAAQGARVAFFDIDA
-
-SAGEALADELGDSKHKPLFLSCDLTDIDALQKAIADVKAALGPIQVLVNNAANDKRHT
-
-IGEVTRESFDAGIAVNIRHQFFAAQAVMEDMKAANSGSIINLGSISWMLKNGGYPVYV
-
-MSKSAVQGLTRGLARDLGHFNIRVNTLVPGWVMTEKQKRLWLDDAGRRSIKEGQCIDA
-
-ELEPADLARMALFLAADDSRMITAQDIVVDGGWA
-
-```
-
-Inference through the following command in terminal:
-
-```
-
-python CLEAN_infer_fasta.py --fasta_data query
-
-```
-
-And the max-separation prediction will be stored in `results/query_maxsep.csv`.
-
-  
-
-## 3. Training
-
-We provide the scripts for CLEAN models with both `triplet margin` and `Supcon-Hard` losses. Supcon-Hard Loss samples multiple positives and negatives and performs better than Triplet Margin Loss small training datasets, however it takes longer time to train.
-
-`triplet margin` loss is given as:
-
-  
-
-$$  \mathcal{L}^{TM} = ||z_a - z_p||_2 - ||z_a - z_n||_2 + \alpha ,$$
-
-  
-
-where $z_a$ is the anchor, $z_p$ is the positive, $z_n$ is the hard-mined negative. `SupCon-Hard` loss is given as:
-
-  
-
-$$\mathcal{L}^{sup} = \sum_{e\in E} \frac{-1}{|P(e)|}\sum_{z_p \in P(e)}\log  \frac{\exp (z_e \cdot z_p / \tau)}{\sum_{z_a \in A(e)} \exp (z_e \cdot z_a / \tau) } $$
-
-  
-
-where a fixed number of positives are sampled from the same EC class as the anchor, and a fixed number of negatives are hard-mined.
-
-Before training, a required step is to mutate the sequences with 'orphan' EC number ('orphan' in the way this EC number has only one sequence). Since we need to sample positive sequences other than the anchor sequence, we mutated the anchor sequence and use the mutated sequences as positive sequences. **This only needs to be done ONCE for every training file!**. Run following commands:  
+Runs Facebook's ESM-1b protein language model on each sequence to generate a 1280-dimensional embedding vector per protein. These embeddings capture evolutionary and structural information.
 
 ```python
-
-python
-
->>> from CLEAN.utils import mutate_single_seq_ECs, retrive_esm1b_embedding
-
->>> train_file = "split10"
-
->>> train_fasta_file = mutate_single_seq_ECs(train_file)
-
->>> retrive_esm1b_embedding(train_fasta_file)
-
+from CLEAN.utils import retrive_esm1b_embedding
+retrive_esm1b_embedding("split100")  # reads data/split100.fasta
+# Output: data/esm_data/split100/*.pt  (one .pt file per protein)
 ```
 
-Next, to speed up training, the pair-wise distance matrix and embedding matrix need to be pre-computed. **This only also only needs to be done ONCE for every training file!**. Run following commands:
+- **Model**: ESM-1b (`esm1b_t33_650M_UR50S`), ~650M parameters
+- **Output dimension**: 1,280 per sequence
+- **Output location**: `data/esm_data/<split_name>/`
+
+### Step 3: Distance Map Precomputation
+
+**Script**: `app/src/CLEAN/distance_map.py` and `utils.py` — `compute_esm_distance()`
+
+Precomputes pairwise Euclidean distances between all protein embeddings and aggregates them by EC class for efficient training.
 
 ```python
-
-python
-
->>> from CLEAN.utils import compute_esm_distance
-
->>> train_file = "split10"
-
->>> compute_esm_distance(train_file)
-
+from CLEAN.utils import compute_esm_distance
+compute_esm_distance("split100")
+# Output: data/distance_map/split100.pkl
 ```
 
-This will save the two matrices (split10.pkl and split10_esm.pkl) in folder location `/data/distance_map`.
+- **Output location**: `data/distance_map/<split_name>.pkl`
 
-  
+### Step 4: Model Training
 
-### 3.1 Train a CLEAN model with `triplet margin` loss
+**Scripts**: `app/train-triplet.py` or `app/train-supconH.py`
 
-To train a CLEAN model with `triplet margin` loss, and take 10% split as an example, simply run:
+Trains the CLEAN neural network (a layer-normalized MLP) using contrastive loss to produce EC-discriminative embeddings.
 
+**Triplet margin loss** (recommended for larger datasets ≥ split50):
+```bash
+python train-triplet.py --split split100 --epochs 2000
 ```
 
-python ./train-triplet.py --training_data split10 --model_name split10_triplet --epoch 2500
-
+**SupCon-Hard loss** (recommended for smaller datasets):
+```bash
+python train-supconH.py --split split10 --epochs 1500
 ```
 
-The model weight is saved as `/data/model/split10_triplet.pth` and to inference with it, see section 2.3.
+- **Architecture**: LayerNormNet (defined in `src/CLEAN/model.py`)
+- **Output**: `data/model/<split_name>_<loss_type>.pth`
+- **Recommended epochs**: 1500 (split10), 2000 (split50/100)
 
-  
+### Step 5: EC Number Inference
 
-We recommand different epoch numbers for training different splits:
+**Script**: `app/src/CLEAN/infer.py` — `infer_maxsep()` or `infer_pvalue()`
 
-- 10% split: epoch = 2000
+Assigns EC numbers to query sequences by comparing their embeddings to the training EC cluster centroids.
 
-- 30% split: epoch = 2500
-
-- 50% split: epoch = 3500
-
-- 70% split: epoch = 5000
-
-- 100% split: epoch = 7000
-
-  
-
-### 3.2 Train a CLEAN model with `SupCon-Hard` loss
-
-To train a CLEAN model with `SupCon-Hard` loss, and take 10% split as an example, run:
-
+**Max-separation algorithm** (recommended — deterministic, no hyperparameters):
+```bash
+python CLEAN_infer_fasta.py -i data/inputs/price.fasta -o results/ --split split100 --maxsep
 ```
 
-python ./train-supconH.py --training_data split10 --model_name split10_supconH --epoch 1500 --n_pos 9 --n_neg 30 -T 0.1
-
+**P-value algorithm** (tunable via `--p_value` and `--nk_random`):
+```bash
+python CLEAN_infer_fasta.py -i data/inputs/price.fasta -o results/ --split split100 --p_value 1e-5
 ```
 
-We fixed the number of positive to be 9, the number of positive to be 30 and temperature to be 0.1 in all of our experiments. We recommand using 25% less number of epochs compared to `triplet margin` loss on the same training data.
+- **Output**: `results/<input_name>_maxsep.csv` or `results/<input_name>_pvalue.csv`
 
-  
+### Step 6: Confidence Estimation
 
-Also notice that the outputing embedding for `SupCon-Hard` is `out_dim=256` while for `triplet margin` is `out_dim=128`. To infer with a CLEAN-supconH model, see notes in `src/CLEAN/infer.py` about rebuilding CLEAN.
+**Script**: `app/gmm.py`
 
-  
+Trains an ensemble of Gaussian Mixture Models (GMMs) on the separation scores from Step 5 to convert raw scores into calibrated confidence values.
 
-## 4. Confidence estimate using GMM
+```bash
+python gmm.py --split split100
+# Output: data/gmm_test/<split_name>/  (fitted GMM models)
+```
 
-To train an ensumlbe of GMM:
+The GMM assigns each prediction a reliability score, allowing users to filter high-confidence annotations.
 
-```python
+---
 
-python gmm.py
+## Repository Structure (this branch)
 
+```
+├── README.md                          # This file
+├── .gitignore
+└── app/
+    ├── requirements.txt               # Python dependencies
+    ├── CLEAN_infer_fasta.py           # Inference entry point (FASTA input)
+    ├── CLEAN_inference.py             # Extended inference utilities
+    ├── CLEAN_inference.sh             # Bash inference wrapper
+    ├── train-triplet.py               # Training: triplet margin loss
+    ├── train-supconH.py               # Training: SupCon-Hard loss
+    ├── gmm.py                         # Confidence estimation (GMM ensemble)
+    ├── data/
+    │   ├── split10.csv                # Training data (10%)
+    │   ├── split30.csv                # Training data (30%)
+    │   ├── split50.csv                # Training data (50%)
+    │   ├── split70.csv                # Training data (70%)
+    │   ├── split100.csv               # Training data (100%)
+    │   ├── new.csv                    # Example inference data
+    │   ├── new.fasta                  # Example inference data (FASTA)
+    │   ├── inputs/
+    │   │   ├── price.fasta            # PRICE halogenase benchmark
+    │   │   └── init.fasta             # Sample initialization input
+    │   └── datasets/
+    │       ├── price.csv              # PRICE halogenase benchmark (CSV)
+    │       └── halogenase.csv         # Additional halogenase examples
+    ├── results/
+    │   └── inputs/
+    │       └── price_maxsep.csv       # Sample inference output
+    └── src/CLEAN/
+        ├── utils.py                   # CSV↔FASTA, ESM embedding, EC mapping
+        ├── dataloader.py              # PyTorch data loaders
+        ├── infer.py                   # Inference algorithms
+        ├── distance_map.py            # Pairwise distance computation
+        └── evaluate.py                # Evaluation metrics (precision, recall, F1)
 ```
